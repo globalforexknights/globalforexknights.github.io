@@ -1,0 +1,3 @@
+[build]
+  command = "mkdir -p netlify/functions && cp notify.mjs netlify/functions/notify.mjs"
+  publish = "."
