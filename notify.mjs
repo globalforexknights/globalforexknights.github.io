@@ -33,14 +33,16 @@ export default async req=>{
  const s=await(await fetch(DB+'/settings/app',{headers:h})).json(),pub=s.fields?.vk?.stringValue;if(!pub)return say(500,{error:'setup'});
  let m;try{m=await req.json()}catch{return say(400,{error:'body'})}
  try{const e=createECDH('prime256v1');e.setPrivateKey(raw(d));if(b64(e.getPublicKey())!=pub)throw 0}catch{return say(500,{error:'key'})}
- const text=JSON.stringify({title:String(m.title||'').slice(0,80),body:String(m.body||'').slice(0,200),tab:String(m.tab||'').slice(0,10)});
+ const text=JSON.stringify({title:String(m.title||'').slice(0,80),body:String(m.body||'').slice(0,200),tab:String(m.tab||'').slice(0,10),at:Date.now()});
+ // A signal goes stale fast: if a phone cannot be reached within 15 minutes, its alert is dropped
+ const ttl=String(m.title||'').startsWith('New signal')?'900':'86400';
  const subs=new Map();let next='';
  do{const r=await(await fetch(`${DB}/push?pageSize=300${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
   for(const x of r.documents||[]){const f=x.fields,ep=f.ep?.stringValue||'';if(HOSTS.test(ep)&&(!m.only||f.uid?.stringValue==m.only))subs.set(ep,{ep,k:f.k?.stringValue,s:f.s?.stringValue,name:x.name})}
   next=r.nextPageToken||''}while(next);
  const passes={},list=[...subs.values()];let sent=0,failed=0;
  for(let i=0;i<list.length;i+=50)await Promise.all(list.slice(i,i+50).map(async x=>{try{
-  const og=new URL(x.ep).origin,r=await fetch(x.ep,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{authorization:passes[og]??=pass(og,pub,d),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'86400',urgency:'high'},body:encrypt(text,x.k,x.s)});
+  const og=new URL(x.ep).origin,r=await fetch(x.ep,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{authorization:passes[og]??=pass(og,pub,d),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl,urgency:'high'},body:encrypt(text,x.k,x.s)});
   if(r.ok)sent++;else{failed++;if(r.status==404||r.status==410)await fetch('https://firestore.googleapis.com/v1/'+x.name,{method:'DELETE',headers:h})}}catch{failed++}}));
  return say(200,{sent,failed});
 };
