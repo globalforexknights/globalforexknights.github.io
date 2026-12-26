@@ -1,3 +1,7 @@
 [build]
   command = "mkdir -p netlify/functions && cp notify.mjs netlify/functions/notify.mjs"
   publish = "."
+
+# This is the public Firebase web key. It is meant to be seen in the app, so the secret check can ignore only this one.
+[build.environment]
+  SECRETS_SCAN_SMART_DETECTION_OMIT_VALUES = "AIzaSyDveW501QNHr3oGD2U_QVweOryPbrBoi2Y"
