@@ -101,14 +101,16 @@ const bellOn=async()=>{if(await Notification.requestPermission()!='granted'){say
 const bellOff=async()=>{if(!CAN)return;try{const w=await navigator.serviceWorker.getRegistration(),s=await w?.pushManager.getSubscription();if(s){await deleteDoc(ref('push',await pushId(s.endpoint)));await s.unsubscribe()}}catch(e){console.error(e)}try{localStorage.removeItem('gfkBell')}catch(e){}bell=false};
 // The result of the last alert to everyone stays on the admin's phone, so it is clear if one never left
 let al=null,alU='';const alGet=()=>{if(alU!=U?.uid){alU=U?.uid;try{al=JSON.parse(localStorage['gfkAl'+alU]||'null')}catch(e){al=null}}return al},alPut=o=>{alU=U.uid;al=o;try{localStorage['gfkAl'+U.uid]=JSON.stringify(o)}catch(e){}draw()};
+const RE=x=>x.b&&Date.now()-x.at<3600000?'<button data-a="resend" style="width:100%;margin-top:10px">Send alert again</button>':'';
 const alLine=()=>{const x=alGet();if(!x)return'';const t=new Date(x.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),p=n=>n+(n==1?' phone':' phones');
- return`<b>${esc(x.t)}</b><br>`+(x.st=='wait'?(Date.now()-x.at<30000?'Sending the alert. Keep GFK open...':`The alert at ${t} may not have left your phone. Tap <b>Send alert again</b>.`):x.st=='ok'?(x.n?`Alert sent to ${p(x.n)} at ${t}.${x.f?` ${p(x.f)} could not be reached.`:''}`:`No phone got the alert at ${t}.${x.f?` ${p(x.f)} could not be reached.`:' Nobody has notifications on yet.'}`):`The alert at ${t} was not sent. ${esc(x.m)}`)};
-async function alertAll(title,body,tab,only){if(!set.vk)return;const at=Date.now(),note=o=>{if(!only)alPut({t:title,at,...o})};note({st:'wait'});if(!only)setTimeout(()=>draw(),31000);
+ return`<b>${esc(x.t)}</b><br>`+(x.st=='wait'?(Date.now()-x.at<30000?'Sending the alert. Keep GFK open...':`The alert at ${t} may not have left your phone.`+RE(x)):x.st=='ok'?(x.n?`Alert sent to ${p(x.n)} at ${t}.${x.f?` ${p(x.f)} could not be reached.`:''}`:`No phone got the alert at ${t}.${x.f?` ${p(x.f)} could not be reached.`:' Nobody has notifications on yet.'}`):`The alert at ${t} was not sent. ${esc(x.m)}`+RE(x))};
+async function alertAll(title,body,tab,only){if(!set.vk)return;const at=Date.now(),note=o=>{if(!only)alPut({t:title,b:body,g:tab,at,...o})};note({st:'wait'});if(!only)setTimeout(()=>draw(),31000);
  try{const r=await fetch(FN,{method:'POST',keepalive:true,headers:{authorization:'Bearer '+await U.getIdToken(),'content-type':'application/json'},body:JSON.stringify({title,body,tab,only})}),x=await r.json().catch(()=>({}));
   if(r.ok)note({st:'ok',n:x.sent||0,f:x.failed||0});else note({st:'bad',m:x.error=='key'?'The alert key in Netlify is missing or wrong.':'Please try again.'});
   say(r.ok?(x.sent?`Alert sent to ${x.sent} ${x.sent==1?'phone':'phones'}.`:only?'No phone found. Turn on notifications on this phone first.':x.failed?'The alert could not reach any phone.':'Posted. Nobody has notifications on yet.'):x.error=='key'?'Posted, but the alert key in Netlify is missing or wrong.':'Posted, but the alert could not be sent.')}
  catch(e){console.error(e);note({st:'bad',m:'Check your internet, then try again.'});say('The alert could not be sent. Check your internet.')}}
-const sigAlert=p=>alertAll('New signal: '+p,'Open GFK to see the entry, stop loss and take profit.','sig');
+const SB='Open GFK to see the entry, stop loss and take profit.',sigAlert=p=>alertAll('New signal: '+p,SB,'sig');
+const END={tp:['Hit take profit','Take profit hit: ','This GFK signal reached its take profit.'],sl:['Hit stop loss','Stop loss hit: ','This GFK signal closed at its stop loss. Losses are part of trading, so keep your risk small.']};
 navigator.serviceWorker?.addEventListener('message',e=>{if(['sig','learn','chat','pdf'].includes(e.data?.tab)&&me)go(e.data.tab)});
 // ---------- pictures, voice notes and reactions ----------
 // each picture or voice note is one small document in "media", with the same id as its chat message
@@ -332,7 +334,7 @@ const go=t=>{if(t!='learn')vp='';if(t!='mkt')big(false);if(t!='chat')recEnd();if
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const{a,t,m,i,j,c,k,imp:im}=b.dataset;
  if(k){if(k!='chart')big(false);mk=k;draw();return}if(im){imp=im;draw();return}
  if(t)return go(t);if(m){room=m;recEnd();if(pl){AU.pause();pl=''}draw.l=0;load();draw();if(m=='ideas'){if($('hello').hidden||shut)scrollTo(0,0);else $('s-chat').scrollIntoView()}else if(D.msg)$('cf').scrollIntoView({block:'end'});return}if(!a)return;
- const sure=x=>{if(b.dataset.y)return true;b.dataset.y=1;const o=b.textContent;b.textContent=x||'Tap again to delete';setTimeout(()=>{delete b.dataset.y;b.textContent=o},4000);return false};
+ const sure=x=>{if(b.dataset.y)return true;b.dataset.y=1;const o=b.textContent;b.style.minWidth=b.offsetWidth+'px';b.style.minHeight=b.offsetHeight+'px';b.textContent=x||'Tap again to delete';setTimeout(()=>{delete b.dataset.y;b.textContent=o;b.style.minWidth=b.style.minHeight=''},4000);return false};
  if(a=='pic')return show(i);if(a=='play')return play(i);if(a=='vx'){$('view').hidden=true;$('vimg').removeAttribute('src');return}
  if(a=='mic')return recGo();if(a=='recx')return recEnd();if(a=='recs')return recSend();if(a=='addpic')return $('cp').click();if(a=='addpoll'||a=='pollx'){$('pf').hidden=a=='pollx';if(a=='pollx')$('pf').reset();else $('pf').scrollIntoView({block:'center'});return}
  if(a=='vote'){const x=D.msg?.find(x=>x.id==i);if(x&&x.v?.[U.uid]!==+j)tryDo(()=>updateDoc(ref('chat',i),{['v.'+U.uid]:+j}));return}
@@ -362,8 +364,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(a=='copysk'||a=='copyname')try{await navigator.clipboard.writeText(a=='copysk'?secret.d:'GFK_PUSH_KEY');b.textContent='Copied'}catch(x){say('Press and hold the text to copy it.')}
  if(a=='ver')tryDo(()=>sendEmailVerification(U),'Email sent. Check your spam folder too.');
  if(a=='chk')tryDo(async()=>{await U.reload();U=auth.currentUser;await U.getIdToken(true);if(!U.emailVerified){say('Not confirmed yet. Tap the link in the email first.');return}A=await checkAdmin();if(A){fill();filled=true;load()}draw();say(A?'Confirmed. You are the admin.':'Email confirmed.')});
- if(a=='realert'){const x=D.sig?.find(x=>x.id==i);if(x&&sure('Tap again to alert everyone'))sigAlert(x.p);return}
- if(a=='tp'||a=='sl')tryDo(()=>updateDoc(ref('signals',i),{st:a=='tp'?'Hit take profit':'Hit stop loss'}));
+ if(a=='realert'){const x=D.sig?.find(x=>x.id==i);if(x){if(sure('Tap again'))sigAlert(x.p);else say('Tap the same button again to alert everyone.')}return}
+ if(a=='resend'){const x=alGet();if(x?.b)alertAll(x.t,x.b,x.g);return}
+ if(a=='tp'||a=='sl'){const x=D.sig?.find(x=>x.id==i),[st,t,body]=END[a];if(!x||x.st!='Open')return;if(!sure('Tap again')){say(`${a=='tp'?'Take profit':'Stop loss'} on ${x.p}: tap the same button again to close it${set.vk?' and alert everyone':''}.`);return}const old=alGet();if(set.vk)alPut({t:t+x.p,b:body,g:'sig',at:Date.now(),st:'wait'});
+  if(await tryDo(()=>updateDoc(ref('signals',i),{st}),'Signal closed.')){if(set.vk)alertAll(t+x.p,body,'sig')}else if(set.vk)alPut(old);return}
  if(a=='del'&&(c=='reports'||sure(c=='signals'&&/^Hit/.test(D.sig?.find(x=>x.id==i)?.st)?'Tap again: this changes the win rate':'')))tryDo(async()=>{if(c=='chat'&&['pic','aud'].includes(D.msg?.find(x=>x.id==i)?.k))await deleteDoc(ref('media',i)).catch(x=>console.error(x));await deleteDoc(ref(c,i))});
  if(a=='delr'&&sure())tryDo(()=>deleteDoc(ref('ideas',i,'replies',j)));
  if(a=='delrep'&&sure())tryDo(async()=>{if(c=='chat')await deleteDoc(ref('media',j)).catch(x=>console.error(x));if(['ideas','chat'].includes(c))await deleteDoc(ref(c,j));await deleteDoc(ref('reports',i))},'Deleted.');
@@ -402,7 +406,7 @@ $('cform').addEventListener('submit',async e=>{e.preventDefault();const c=cc,a=V
 const on=(f,fn)=>$(f).addEventListener('submit',async e=>{e.preventDefault();const b=$(f).querySelector('.go');if(b.disabled)return;b.disabled=true;try{await fn()}finally{b.disabled=false}});
 const done=f=>{$(f).reset();if($(f).parentNode.tagName=='DETAILS')$(f).parentNode.open=false};
 on('sf',async()=>{const E=+V('se'),S=+V('sl'),T=+V('stp'),buy=V('sd')=='Buy',ok=E>0&&S>0&&T>0&&(buy?S<E&&T>E:S>E&&T<E);$('serr').hidden=ok;if(!ok){$('serr').textContent=buy?'For a buy, the stop loss goes below the entry and the take profit above it.':'For a sell, the stop loss goes above the entry and the take profit below it.';return}
- const pn=V('sp').toUpperCase(),z=$('sal').checked&&!!set.vk,old=alGet();if(z)alPut({t:'New signal: '+pn,at:Date.now(),st:'wait'});
+ const pn=V('sp').toUpperCase(),z=$('sal').checked&&!!set.vk,old=alGet();if(z)alPut({t:'New signal: '+pn,b:SB,g:'sig',at:Date.now(),st:'wait'});
  if(await tryDo(()=>addDoc(col('signals'),{p:V('sp').toUpperCase(),d:V('sd'),e:V('se'),sl:V('sl'),tp:V('stp'),n:V('sn'),st:'Open',at:serverTimestamp()}),'Signal posted.')){done('sf');if(z)sigAlert(pn)}else if(z)alPut(old)});
 on('lf',async()=>{if(await tryDo(()=>addDoc(col('posts'),{k:V('lk'),t:V('lt'),b:V('lb'),u:V('lu'),at:serverTimestamp()}),'Posted.')){const k=V('lk'),t=V('lt'),z=$('lal').checked;done('lf');if(z)alertAll(k=='Lesson'?'New lesson':k=='Video'?'New video':'New idea from GFK',t,'learn')}});
 on('vf',async()=>{if(await saveSet({live:{on:1,t:V('vt'),w:''}},'Members can see you are live.')){$('vf').parentNode.open=false;scrollTo(0,0);if($('val').checked)alertAll('GFK is live now',V('vt')||'Join the stream on Kick.','sig')}});
