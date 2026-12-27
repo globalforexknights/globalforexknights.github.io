@@ -2,7 +2,7 @@
 // The secret key lives in Netlify as GFK_PUSH_KEY and is never written here.
 import {createECDH,createHmac,createCipheriv,createPrivateKey,sign,randomBytes} from 'node:crypto';
 const DB='https://firestore.googleapis.com/v1/projects/global-forex-knights/databases/(default)/documents';
-const SITES=['https://globalforexknights.netlify.app','https://globalforexknights.github.io'];
+const SITES=['https://globalforexknights.netlify.app','https://globalforexknights.github.io','https://www.globalforexknights.com','https://globalforexknights.com'];
 const HOSTS=/^https:\/\/(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*notify\.windows\.com)\//;
 const b64=b=>Buffer.from(b).toString('base64url'),raw=s=>Buffer.from(s,'base64url');
 const hmac=(k,d)=>createHmac('sha256',k).update(d).digest();
