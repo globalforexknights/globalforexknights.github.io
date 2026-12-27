@@ -35,10 +35,14 @@ export default async req=>{
  try{const e=createECDH('prime256v1');e.setPrivateKey(raw(d));if(b64(e.getPublicKey())!=pub)throw 0}catch{return say(500,{error:'key'})}
  const text=JSON.stringify({title:String(m.title||'').slice(0,80),body:String(m.body||'').slice(0,200),tab:String(m.tab||'').slice(0,10),at:Date.now()});
  // A signal goes stale fast: if a phone cannot be reached within 15 minutes, its alert is dropped
- const ttl=String(m.title||'').startsWith('New signal')?'900':'86400';
- const subs=new Map();let next='';
+ const ttl=String(m.title||'').match(/^New (VIP )?signal/)?'900':'86400';
+ const subs=new Map();let next='',vip=null;
+ // "vip" = everyone whose VIP time has not ended, and the admin who sent it
+ if(m.only=='vip'){vip=new Set();try{vip.add(JSON.parse(raw(h.authorization.split('.')[1])).sub)}catch{}
+  do{const r=await(await fetch(`${DB}/users?pageSize=300&mask.fieldPaths=vip${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
+   for(const x of r.documents||[])if(Number(x.fields?.vip?.integerValue??x.fields?.vip?.doubleValue??0)>Date.now())vip.add(x.name.split('/').pop());next=r.nextPageToken||''}while(next)}
  do{const r=await(await fetch(`${DB}/push?pageSize=300${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
-  for(const x of r.documents||[]){const f=x.fields,ep=f.ep?.stringValue||'';if(HOSTS.test(ep)&&(!m.only||f.uid?.stringValue==m.only))subs.set(ep,{ep,k:f.k?.stringValue,s:f.s?.stringValue,name:x.name})}
+  for(const x of r.documents||[]){const f=x.fields,ep=f.ep?.stringValue||'';if(HOSTS.test(ep)&&(vip?vip.has(f.uid?.stringValue):!m.only||f.uid?.stringValue==m.only))subs.set(ep,{ep,k:f.k?.stringValue,s:f.s?.stringValue,name:x.name})}
   next=r.nextPageToken||''}while(next);
  const passes={},list=[...subs.values()];let sent=0,failed=0;
  for(let i=0;i<list.length;i+=50)await Promise.all(list.slice(i,i+50).map(async x=>{try{
