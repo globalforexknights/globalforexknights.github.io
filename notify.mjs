@@ -25,7 +25,7 @@ export function pass(origin,pub,d){
 const lock=d=>hkdf(Buffer.from('gfk'),raw(d),Buffer.from('admin phones'),32);
 export const shut=(d,o)=>{const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',lock(d),iv),x=Buffer.concat([c.update(JSON.stringify(o)),c.final()]);return b64(Buffer.concat([iv,c.getAuthTag(),x]))};
 export const open=(d,s)=>{const b=raw(s),c=createDecipheriv('aes-256-gcm',lock(d),b.subarray(0,12));c.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([c.update(b.subarray(28)),c.final()]))};
-const HI={new:n=>['👤 New member: '+n,'They just joined GFK. Tap to open Manage.'],num:n=>['🏦 '+n+' sent a broker number','Check it in your partner dashboard, then tap Yes or No in Manage.'],move:n=>['🏦 '+n+' is in','They say they asked the broker to move them under you.'],later:n=>['🏦 '+n+' is in','They are not under you at the broker yet.']};
+const HI={new:n=>['👤 New member: '+n,'They just joined GFK. Tap to open Manage.'],num:n=>['🏦 '+n+' sent a broker number','GFK marks them by itself when Weltrade confirms.'],move:n=>['🏦 '+n+' is in','They say they asked the broker to move them under you.'],later:n=>['🏦 '+n+' is in','They are not under you at the broker yet.']};
 async function hello(k,h,d,say){
  let uid;try{uid=JSON.parse(raw(h.authorization.split('.')[1])).sub}catch{}
  if(!Object.hasOwn(HI,k)||!/^[\w-]{1,128}$/.test(uid||''))return say(400,{error:'body'});
