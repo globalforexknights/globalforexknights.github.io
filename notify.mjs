@@ -37,13 +37,31 @@ async function hello(k,h,d,say){
  if(!x||!pub)return say(200,{sent:0});
  let L;try{L=open(d,x)}catch{return say(200,{sent:0})}
  const[title,body]=HI[k](String(f.name?.stringValue||'Member').slice(0,30)),text=JSON.stringify({title,body,tab:'man',at:Date.now()});
- const n=await Promise.all(L.filter(y=>HOSTS.test(y.ep)).slice(0,10).map(async y=>{try{return(await fetch(y.ep,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{authorization:pass(new URL(y.ep).origin,pub,d),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'86400',urgency:'high'},body:encrypt(text,y.k,y.s)})).ok}catch{return false}}));
- return say(200,{sent:n.filter(Boolean).length});
+ return say(200,{sent:await push1(L,text,pub,d)});
 }
+// Weltrade tells GFK about each sign-up through this address (a "postback"). GFK's own helper account then files it as a report that only the admin can read
+const WEB='AIzaSyDveW501QNHr3oGD2U_QVweOryPbrBoi2Y',BOT='weltrade-helper@globalforexknights.com',ID='https://identitytoolkit.googleapis.com/v1/accounts:';
+const code=d=>b64(hkdf(Buffer.from('gfk'),raw(d),Buffer.from('weltrade postback'),18)),J={'content-type':'application/json'};
+const DOC=DB.replace('https://firestore.googleapis.com/v1/','')+'/';
+const helper=async(d,make)=>{const body=JSON.stringify({email:BOT,password:b64(hkdf(Buffer.from('gfk'),raw(d),Buffer.from('weltrade helper'),24)),returnSecureToken:true});
+ let q=await fetch(ID+'signInWithPassword?key='+WEB,{method:'POST',headers:J,body});if(!q.ok&&make)q=await fetch(ID+'signUp?key='+WEB,{method:'POST',headers:J,body});
+ if(!q.ok)throw Error('helper sign-in '+q.status);const x=await q.json();return{uid:x.localId,h:{authorization:'Bearer '+x.idToken,...J}}};
+const file=(b,path,fields)=>fetch(DB+':commit',{method:'POST',headers:b.h,body:JSON.stringify({writes:[{update:{name:DOC+path,fields},currentDocument:{exists:false},updateTransforms:[{fieldPath:'at',setToServerValue:'REQUEST_TIME'}]}]})});
+const S=x=>({stringValue:x}),NAME='Weltrade helper';
+const push1=async(L,text,pub,d)=>(await Promise.all(L.filter(y=>HOSTS.test(y.ep)).slice(0,10).map(async y=>{try{return(await fetch(y.ep,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{authorization:pass(new URL(y.ep).origin,pub,d),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'86400',urgency:'high'},body:encrypt(text,y.k,y.s)})).ok}catch{return false}}))).filter(Boolean).length;
+async function signedUp(p,d){
+ const u=p.get('u')||'',a=/^\w{20,40}$/.test(p.get('p')||'')?p.get('p'):'';if(!/^[A-Za-z0-9-]{3,40}$/.test(u))return'ignored';
+ const b=await helper(d),q=await file(b,'reports/wt_'+u,{uid:S(b.uid),w:S(NAME),a:{booleanValue:false},c:S('chat'),pid:S('wt'),by:S('Weltrade sign-up'),t:S(u+'|'+a)});
+ if(!q.ok)return q.status==409?'known':'not saved '+q.status;
+ try{const g=async i=>(await(await fetch(DB+'/settings/'+i,{headers:b.h})).json()).fields,x=(await g('ap'))?.x?.stringValue,pub=(await g('app'))?.vk?.stringValue;
+  if(x&&pub)await push1(open(d,x),JSON.stringify({title:'✅ New Weltrade account under you',body:'Someone just signed up with your GFK link. Open GFK to see who.',tab:'man',at:Date.now()}),pub,d)}catch(e){console.error('admin alert',e.message)}
+ return'saved'}
 export default async req=>{
  const o=req.headers.get('origin'),head={'content-type':'application/json','vary':'origin',...(SITES.includes(o)?{'access-control-allow-origin':o,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'POST'}:{})};
  const say=(status,x)=>new Response(JSON.stringify(x),{status,headers:head});
  if(req.method=='OPTIONS')return new Response(null,{status:204,headers:head});
+ {const p=new URL(req.url).searchParams,k=p.get('wt');if(k!=null){const d=(process.env.GFK_PUSH_KEY||'').trim();if(!d||k!=code(d))return say(403,{error:'code'});
+  try{return say(200,{ok:await signedUp(p,d)})}catch(e){console.error(e);return say(502,{error:'try again'})}}}
  if(req.method!='POST')return say(405,{error:'method'});
  const h={authorization:req.headers.get('authorization')||''};
  let m;try{m=await req.json()}catch{return say(400,{error:'body'})}
@@ -54,6 +72,8 @@ export default async req=>{
  const d=(process.env.GFK_PUSH_KEY||'').trim();if(!d)return say(500,{error:'key'});
  const s=await(await fetch(DB+'/settings/app',{headers:h})).json(),pub=s.fields?.vk?.stringValue;if(!pub)return say(500,{error:'setup'});
  try{const e=createECDH('prime256v1');e.setPrivateKey(raw(d));if(b64(e.getPublicKey())!=pub)throw 0}catch{return say(500,{error:'key'})}
+ if(m.op=='wt'){try{const b=await helper(d,true),q=await file(b,'users/'+b.uid,{name:S(NAME),broker:{integerValue:'0'},blocked:{booleanValue:false}});if(!q.ok&&q.status!=409)throw Error('member '+q.status);
+   return say(200,{uid:b.uid,url:SITES[0]+'/.netlify/functions/notify?wt='+code(d)+'&u={userid}&p={afp}'})}catch(e){console.error(e);return say(502,{error:'helper'})}}
  if(m.op=='seal'){let me='',next='';const L=[];try{me=JSON.parse(raw(h.authorization.split('.')[1])).sub}catch{}
   do{const r=await(await fetch(`${DB}/push?pageSize=300${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
    for(const x of r.documents||[]){const f=x.fields,ep=f.ep?.stringValue||'';if(f.uid?.stringValue==me&&HOSTS.test(ep))L.push({ep,k:f.k?.stringValue,s:f.s?.stringValue,at:f.at?.timestampValue||''})}next=r.nextPageToken||''}while(next);
@@ -66,7 +86,11 @@ export default async req=>{
  if(m.only=='vip'){vip=new Set();try{vip.add(JSON.parse(raw(h.authorization.split('.')[1])).sub)}catch{}
   do{const r=await(await fetch(`${DB}/users?pageSize=300&mask.fieldPaths=vip${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
    for(const x of r.documents||[])if(Number(x.fields?.vip?.integerValue??x.fields?.vip?.doubleValue??0)>Date.now())vip.add(x.name.split('/').pop());next=r.nextPageToken||''}while(next)}
- do{const r=await(await fetch(`${DB}/push?pageSize=300${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
+ // A list of members: only their own phones are looked up
+ const ids=Array.isArray(m.ids)?m.ids.filter(x=>/^[\w-]{1,128}$/.test(x)).slice(0,300):null;
+ if(ids){for(let i=0;i<ids.length;i+=30){const q=await fetch(DB+':runQuery',{method:'POST',headers:{...h,...J},body:JSON.stringify({structuredQuery:{from:[{collectionId:'push'}],where:{fieldFilter:{field:{fieldPath:'uid'},op:'IN',value:{arrayValue:{values:ids.slice(i,i+30).map(S)}}}}}})});
+   for(const{document:x}of q.ok?await q.json():[])if(x){const f=x.fields,ep=f.ep?.stringValue||'';if(HOSTS.test(ep))subs.set(ep,{ep,k:f.k?.stringValue,s:f.s?.stringValue,name:x.name})}}}
+ else do{const r=await(await fetch(`${DB}/push?pageSize=300${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
   for(const x of r.documents||[]){const f=x.fields,ep=f.ep?.stringValue||'';if(HOSTS.test(ep)&&(vip?vip.has(f.uid?.stringValue):!m.only||f.uid?.stringValue==m.only))subs.set(ep,{ep,k:f.k?.stringValue,s:f.s?.stringValue,name:x.name})}
   next=r.nextPageToken||''}while(next);
  const passes={},list=[...subs.values()];let sent=0,failed=0;
