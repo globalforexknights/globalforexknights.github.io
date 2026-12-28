@@ -1,8 +1,9 @@
 // Sends an alert to members' phones. Only the GFK admin can use it.
+// A member can only cause one thing: a fixed "new member" alert to the admin, with their own real name.
 // The secret key lives in Netlify as GFK_PUSH_KEY and is never written here.
-import {createECDH,createHmac,createCipheriv,createPrivateKey,sign,randomBytes} from 'node:crypto';
+import {createECDH,createHmac,createCipheriv,createDecipheriv,createPrivateKey,sign,randomBytes} from 'node:crypto';
 const DB='https://firestore.googleapis.com/v1/projects/global-forex-knights/databases/(default)/documents';
-const SITES=['https://globalforexknights.netlify.app','https://globalforexknights.github.io','https://www.globalforexknights.com','https://globalforexknights.com'];
+const SITES=['https://globalforexknights.netlify.app','https://globalforexknights.github.io'];
 const HOSTS=/^https:\/\/(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*notify\.windows\.com)\//;
 const b64=b=>Buffer.from(b).toString('base64url'),raw=s=>Buffer.from(s,'base64url');
 const hmac=(k,d)=>createHmac('sha256',k).update(d).digest();
@@ -20,19 +21,43 @@ export function pass(origin,pub,d){
  const t=b64('{"typ":"JWT","alg":"ES256"}')+'.'+b64(JSON.stringify({aud:origin,exp:Math.floor(Date.now()/1000)+43200,sub:SITES[0]}));
  return`vapid t=${t}.${b64(sign('sha256',Buffer.from(t),{key,dsaEncoding:'ieee-p1363'}))}, k=${pub}`;
 }
+// The admin's phone addresses are kept in settings/ap, locked with a key made from GFK_PUSH_KEY
+const lock=d=>hkdf(Buffer.from('gfk'),raw(d),Buffer.from('admin phones'),32);
+export const shut=(d,o)=>{const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',lock(d),iv),x=Buffer.concat([c.update(JSON.stringify(o)),c.final()]);return b64(Buffer.concat([iv,c.getAuthTag(),x]))};
+export const open=(d,s)=>{const b=raw(s),c=createDecipheriv('aes-256-gcm',lock(d),b.subarray(0,12));c.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([c.update(b.subarray(28)),c.final()]))};
+const HI={new:n=>['👤 New member: '+n,'They just joined GFK. Tap to open Manage.'],num:n=>['🏦 '+n+' sent a broker number','Check it in your partner dashboard, then tap Yes or No in Manage.'],move:n=>['🏦 '+n+' is in','They say they asked the broker to move them under you.'],later:n=>['🏦 '+n+' is in','They are not under you at the broker yet.']};
+async function hello(k,h,d,say){
+ let uid;try{uid=JSON.parse(raw(h.authorization.split('.')[1])).sub}catch{}
+ if(!Object.hasOwn(HI,k)||!/^[\w-]{1,128}$/.test(uid||''))return say(400,{error:'body'});
+ // Firestore checks the member's login. A fake or old one cannot read this
+ const q=await fetch(DB+'/users/'+uid,{headers:h});if(q.status!=200)return say(403,{error:'member'});
+ const u=await q.json(),f=u.fields||{},t=k=='new'?Date.parse(f.at?.timestampValue):Date.parse(u.updateTime);
+ if(f.blocked?.booleanValue!==false||!(Date.now()-t<300000)||k!='new'&&f.broker?.integerValue!='1')return say(403,{error:'old'});
+ const g=async i=>(await(await fetch(DB+'/settings/'+i,{headers:h})).json()).fields,x=(await g('ap'))?.x?.stringValue,pub=(await g('app'))?.vk?.stringValue;
+ if(!x||!pub)return say(200,{sent:0});
+ let L;try{L=open(d,x)}catch{return say(200,{sent:0})}
+ const[title,body]=HI[k](String(f.name?.stringValue||'Member').slice(0,30)),text=JSON.stringify({title,body,tab:'man',at:Date.now()});
+ const n=await Promise.all(L.filter(y=>HOSTS.test(y.ep)).slice(0,10).map(async y=>{try{return(await fetch(y.ep,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{authorization:pass(new URL(y.ep).origin,pub,d),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'86400',urgency:'high'},body:encrypt(text,y.k,y.s)})).ok}catch{return false}}));
+ return say(200,{sent:n.filter(Boolean).length});
+}
 export default async req=>{
  const o=req.headers.get('origin'),head={'content-type':'application/json','vary':'origin',...(SITES.includes(o)?{'access-control-allow-origin':o,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'POST'}:{})};
  const say=(status,x)=>new Response(JSON.stringify(x),{status,headers:head});
  if(req.method=='OPTIONS')return new Response(null,{status:204,headers:head});
  if(req.method!='POST')return say(405,{error:'method'});
  const h={authorization:req.headers.get('authorization')||''};
+ let m;try{m=await req.json()}catch{return say(400,{error:'body'})}
+ if(m?.op=='hi'){const d=(process.env.GFK_PUSH_KEY||'').trim();return d?hello(m.k,h,d,say):say(500,{error:'key'})}
  // Firestore's own rules decide who is the admin: anyone else gets 401 or 403 here
  const who=await fetch(DB+'/admin/check',{headers:h});
  if(who.status!=200&&who.status!=404)return say(403,{error:'admin'});
  const d=(process.env.GFK_PUSH_KEY||'').trim();if(!d)return say(500,{error:'key'});
  const s=await(await fetch(DB+'/settings/app',{headers:h})).json(),pub=s.fields?.vk?.stringValue;if(!pub)return say(500,{error:'setup'});
- let m;try{m=await req.json()}catch{return say(400,{error:'body'})}
  try{const e=createECDH('prime256v1');e.setPrivateKey(raw(d));if(b64(e.getPublicKey())!=pub)throw 0}catch{return say(500,{error:'key'})}
+ if(m.op=='seal'){let me='',next='';const L=[];try{me=JSON.parse(raw(h.authorization.split('.')[1])).sub}catch{}
+  do{const r=await(await fetch(`${DB}/push?pageSize=300${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
+   for(const x of r.documents||[]){const f=x.fields,ep=f.ep?.stringValue||'';if(f.uid?.stringValue==me&&HOSTS.test(ep))L.push({ep,k:f.k?.stringValue,s:f.s?.stringValue,at:f.at?.timestampValue||''})}next=r.nextPageToken||''}while(next);
+  return say(200,{x:shut(d,L.sort((a,b)=>a.at<b.at?1:-1).slice(0,10)),n:L.length})}
  const text=JSON.stringify({title:String(m.title||'').slice(0,80),body:String(m.body||'').slice(0,200),tab:String(m.tab||'').slice(0,10),at:Date.now()});
  // A signal goes stale fast: if a phone cannot be reached within 15 minutes, its alert is dropped
  const ttl=String(m.title||'').match(/^New (VIP )?signal/)?'900':'86400';
