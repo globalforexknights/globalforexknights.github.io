@@ -3,7 +3,7 @@
 // The secret key lives in Netlify as GFK_PUSH_KEY and is never written here.
 import {createECDH,createHmac,createCipheriv,createDecipheriv,createPrivateKey,sign,randomBytes} from 'node:crypto';
 const DB='https://firestore.googleapis.com/v1/projects/global-forex-knights/databases/(default)/documents';
-const SITES=['https://globalforexknights.netlify.app','https://globalforexknights.github.io'];
+const SITES=['https://globalforexknights.netlify.app','https://globalforexknights.github.io','https://www.globalforexknights.com','https://globalforexknights.com'];
 const HOSTS=/^https:\/\/(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*notify\.windows\.com)\//;
 const b64=b=>Buffer.from(b).toString('base64url'),raw=s=>Buffer.from(s,'base64url');
 const hmac=(k,d)=>createHmac('sha256',k).update(d).digest();
@@ -56,7 +56,9 @@ async function signedUp(p,d){
  try{const g=async i=>(await(await fetch(DB+'/settings/'+i,{headers:b.h})).json()).fields,x=(await g('ap'))?.x?.stringValue,pub=(await g('app'))?.vk?.stringValue;
   if(x&&pub)await push1(open(d,x),JSON.stringify({title:'✅ New Weltrade account under you',body:'Someone just signed up with your GFK link. Open GFK to see who.',tab:'man',at:Date.now()}),pub,d)}catch(e){console.error('admin alert',e.message)}
  return'saved'}
-export default async req=>{
+// If anything breaks, the app still gets a readable answer that says what broke
+export default async req=>{const t0=Date.now();try{return await main(req,t0)}catch(e){console.error(e);const o=req.headers.get('origin');return new Response(JSON.stringify({error:'crash',why:String(e?.message||e).slice(0,120)}),{status:500,headers:{'content-type':'application/json',...(SITES.includes(o)?{'access-control-allow-origin':o}:{})}})}};
+const main=async(req,t0)=>{
  const o=req.headers.get('origin'),head={'content-type':'application/json','vary':'origin',...(SITES.includes(o)?{'access-control-allow-origin':o,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'POST'}:{})};
  const say=(status,x)=>new Response(JSON.stringify(x),{status,headers:head});
  if(req.method=='OPTIONS')return new Response(null,{status:204,headers:head});
@@ -93,9 +95,12 @@ export default async req=>{
  else do{const r=await(await fetch(`${DB}/push?pageSize=300${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h})).json();
   for(const x of r.documents||[]){const f=x.fields,ep=f.ep?.stringValue||'';if(HOSTS.test(ep)&&(vip?vip.has(f.uid?.stringValue):!m.only||f.uid?.stringValue==m.only))subs.set(ep,{ep,k:f.k?.stringValue,s:f.s?.stringValue,name:x.name})}
   next=r.nextPageToken||''}while(next);
- const passes={},list=[...subs.values()];let sent=0,failed=0;
- for(let i=0;i<list.length;i+=50)await Promise.all(list.slice(i,i+50).map(async x=>{try{
-  const og=new URL(x.ep).origin,r=await fetch(x.ep,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),headers:{authorization:passes[og]??=pass(og,pub,d),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl,urgency:'high'},body:encrypt(text,x.k,x.s)});
-  if(r.ok)sent++;else{failed++;if(r.status==404||r.status==410)await fetch('https://firestore.googleapis.com/v1/'+x.name,{method:'DELETE',headers:h})}}catch{failed++}}));
- return say(200,{sent,failed});
+ // Netlify stops a function after about 10 seconds. So one slow phone must never hold up the others, and the answer always goes back in time
+ const passes={},list=[...subs.values()],dead=[],left=()=>8000-(Date.now()-t0);let sent=0,failed=0,at=0;
+ const one=async()=>{while(at<list.length&&left()>500){const x=list[at++];try{
+  const og=new URL(x.ep).origin,r=await fetch(x.ep,{method:'POST',redirect:'error',signal:AbortSignal.timeout(Math.min(4000,left())),headers:{authorization:passes[og]??=pass(og,pub,d),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl,urgency:'high'},body:encrypt(text,x.k,x.s)});
+  if(r.ok)sent++;else{failed++;if(r.status==404||r.status==410)dead.push(x.name)}}catch{failed++}}};
+ await Promise.all(Array.from({length:Math.min(100,list.length)},one));
+ if(left()>1500)await Promise.race([Promise.all(dead.slice(0,50).map(n=>fetch('https://firestore.googleapis.com/v1/'+n,{method:'DELETE',headers:h}).catch(()=>{}))),new Promise(ok=>setTimeout(ok,left()-1000))]);
+ return say(200,{sent,failed:failed+list.length-at});
 };
