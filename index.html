@@ -427,12 +427,15 @@ async function checkAll(R){const{N,C}=idsOf(R);if(!N.size&&!C.size){ck={e:'I fou
  const all=(await getDocs(col('users'))).docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.id!=U.uid&&u.id!=set.wb&&!u.blocked),hit=u=>C.has(u.id)||!!u.bk&&N.has(numOf(u))||!!u.wid&&N.has(noW(u.wid).toLowerCase());
  const now=all.filter(u=>u.broker!=2&&hit(u)),ok=all.filter(u=>u.broker==2&&hit(u)).length,odd=all.filter(u=>u.broker==2&&!hit(u)&&!u.wid);
  await many1(now,u=>under(u.id));ck={n:Math.max(N.size,C.size),now:now.length,ok,odd:odd.map(u=>u.id),nonum:odd.filter(u=>!u.bk).length};uC=null;countU()}
-async function remindAll(){const X=gateB()?.n||'broker',day=Date.now()-864e5,q0=async n=>(await getDocs(query(col('users'),where('broker','==',n)))).docs.map(x=>({id:x.id,...x.data()})).filter(u=>u.id!=U.uid&&u.id!=set.wb&&!u.blocked&&!((u.rm||0)>day));
- // Everyone whose account is not under the admin: no number sent yet, or not confirmed yet
- const[Z,I]=await Promise.all([q0(0),q0(1)]),In=I.filter(u=>['later','move'].includes(u.bs)),L=[...Z,...In];if(!L.length){say('Everyone was already reminded in the last 24 hours.');return}
- await many1(L,u=>updateDoc(ref('users',u.id),{rm:Date.now(),...(!u.broker||u.bs=='move'?{}:{bs:'later'})}));let n=0,bad=false;
- if(set.vk)for(const[G,[t,d]]of[[L,REM(X)]])for(let i=0;i<G.length;i+=300)try{const q=await fetch(FN,{method:'POST',headers:{authorization:'Bearer '+await U.getIdToken(),'content-type':'application/json'},body:JSON.stringify({title:t,body:d,tab:'sig',ids:G.slice(i,i+300).map(u=>u.id)})});if(q.ok)n+=(await q.json()).sent||0;else bad=true}catch(e){console.error(e);bad=true}
- const o={at:Date.now(),l:L.length,n,bad};try{localStorage.gfkRem=JSON.stringify(o)}catch(e){}say(`Reminder sent to ${pl1(L.length,'member','members')}.`)}
+async function remindAll(){const day=Date.now()-864e5,q0=async n=>(await getDocs(query(col('users'),where('broker','==',n)))).docs.map(x=>({id:x.id,...x.data()})).filter(u=>u.id!=U.uid&&u.id!=set.wb&&!u.blocked&&!((u.ra||0)>day));
+ // Everyone whose account is not linked: no answer yet, or known as not linked
+ const[Z,I]=await Promise.all([q0(0),q0(1)]),L=[...Z,...I.filter(u=>['later','move'].includes(u.bs))];if(!L.length){say('Everyone was already reminded in the last 24 hours.');return}
+ // The alert goes out first and only then is a member marked as reminded (ra). If the phone dies half way, the rest can still be reminded
+ let n=0,done=0,bad='';const[t,d]=REM();
+ for(let i=0;i<L.length;i+=300){const G=L.slice(i,i+300);
+  if(set.vk)try{const q=await fetch(FN,{method:'POST',headers:{authorization:'Bearer '+await U.getIdToken(),'content-type':'application/json'},body:JSON.stringify({title:t,body:d,tab:'sig',ids:G.map(u=>u.id)})}),x=await q.json().catch(()=>({}));if(!q.ok){bad=q.status+' '+(x.error||'');break}n+=x.sent||0}catch(e){console.error(e);bad='no reply';break}
+  await many1(G,u=>updateDoc(ref('users',u.id),{rm:Date.now(),ra:Date.now()}));done+=G.length}
+ const o={at:Date.now(),l:done,n,bad};try{localStorage.gfkRem=JSON.stringify(o)}catch(e){}say(bad?`The reminder stopped (${bad}). Tap the button again.`:`Reminder sent to ${pl1(done,'member','members')}. ${pl1(n,'phone','phones')} got it.`)}
 const REM=()=>['Link your broker account to GFK',`If you trade with one of our brokers, ask their support to link you under ${String(set.ib||'GFK').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase())}. Open GFK to copy the message.`];
 const dt=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' '+hm(t);
 const ntRow=u=>`<div class="stack"><b>${esc(u.name)}</b><p>${u.bk?esc(u.bk)+(oldNo(u)?' <b>(not a User ID)</b>':'')+'<br>':''}<span style="color:${u.bs=='move'?'var(--gold)':'var(--sell)'};font-weight:600">${u.bs=='new'?'Says they are linked. Not confirmed yet.':u.bs=='move'?`Says they asked support${u.bat?', '+dt(u.bat):''}`:'Has not asked support yet'}</span>${(u.broker||0)==0&&needG(u)?'<br>Locked until they send a number':''}${u.rm?`<br><small>Last reminder: ${dt(u.rm)}</small>`:''}</p><button class="go" data-a="gtrem" data-i="${u.id}">🔔 Send reminder</button><div class="two"><button data-a="gtok" data-i="${u.id}">Now under me</button>${(u.broker||0)==0&&needG(u)?`<button data-a="gtopen" data-i="${u.id}">Unlock</button>`:GT().m?`<button data-a="gtlock" data-i="${u.id}">Lock GFK</button>`:''}</div></div>`;
