@@ -56,6 +56,28 @@ async function signedUp(p,d){
  try{const g=async i=>(await(await fetch(DB+'/settings/'+i,{headers:b.h})).json()).fields,x=(await g('ap'))?.x?.stringValue,pub=(await g('app'))?.vk?.stringValue;
   if(x&&pub)await push1(open(d,x),JSON.stringify({title:'✅ New Weltrade account under you',body:'Someone just signed up with your GFK link. Open GFK to see who.',tab:'man',at:Date.now()}),pub,d)}catch(e){console.error('admin alert',e.message)}
  return'saved'}
+// ---------- group chat ----------
+// A member who sends a message can only cause one thing: an alert with that same message, taken from the database, to phones that asked for chat alerts
+const mine=h=>{try{const u=JSON.parse(raw(h.authorization.split('.')[1])).sub;return/^[\w-]{1,128}$/.test(u||'')?u:''}catch{return''}},KIND={pic:'📷 Picture',aud:'🎤 Voice message',poll:'📊 Poll'};
+const once=new Map();let kept=null;
+const bells=async(h,d)=>{if(kept&&Date.now()-kept.at<60000)return kept.L;const P=new Map();let next='';
+ do{const q=await fetch(`${DB}/ideas/_bell/replies?pageSize=300${next?'&pageToken='+encodeURIComponent(next):''}`,{headers:h});if(!q.ok)throw Error('chat phones '+q.status);const r=await q.json();
+  for(const x of r.documents||[]){const id=x.name.split('/').pop(),i=id.lastIndexOf('_'),k=id.slice(0,i),f=x.fields||{};if(!P.has(k))P.set(k,{u:f.uid?.stringValue,n:[],p:[]});const y=P.get(k);if(y.u!=f.uid?.stringValue)continue;y.p[+id.slice(i+1)]=f.t?.stringValue||'';y.n.push(x.name)}next=r.nextPageToken||''}while(next);
+ const L=new Map();for(const y of P.values())try{const[u,ep,k,s]=open(d,y.p.join(''));if(u==y.u&&HOSTS.test(ep))L.set(ep,{u,ep,k,s,n:y.n})}catch{}
+ kept={at:Date.now(),L:[...L.values()]};return kept.L};
+async function chatOn(m,h,d,say){const u=mine(h),ep=String(m.ep||''),k=String(m.k||''),s=String(m.s||'');if(!u||ep.length>700||!HOSTS.test(ep)||!/^[\w-]{80,100}$/.test(k)||!/^[\w-]{16,40}$/.test(s))return say(400,{error:'body'});
+ const q=await fetch(DB+'/users/'+u,{headers:h});if(q.status!=200||(await q.json()).fields?.blocked?.booleanValue!==false)return say(403,{error:'member'});
+ return say(200,{t:shut(d,[u,ep,k,s]).match(/.{1,290}/g)})}
+async function chatNew(m,h,d,say,t0){const u=mine(h),id=String(m.id||'');if(!u||!/^[\w-]{1,60}$/.test(id))return say(400,{error:'body'});
+ for(const[k,t]of once)if(Date.now()-t>300000)once.delete(k);if(once.has(id))return say(200,{sent:0});
+ const[q,a]=await Promise.all([fetch(DB+'/chat/'+id,{headers:h}),fetch(DB+'/settings/app',{headers:h})]);if(q.status!=200||a.status!=200)return say(403,{error:'member'});
+ const f=(await q.json()).fields||{},pub=(await a.json()).fields?.vk?.stringValue;if(f.uid?.stringValue!=u||!(Date.now()-Date.parse(f.at?.timestampValue)<180000)||!pub)return say(403,{error:'old'});
+ if(once.has(id))return say(200,{sent:0});once.set(id,Date.now());
+ const L=(await bells(h,d)).filter(x=>x.u!=u),t=String(f.t?.stringValue||'').slice(0,140),k=KIND[f.k?.stringValue]||'';
+ const text=JSON.stringify({title:'GFK Community',body:String(f.w?.stringValue||'Member').slice(0,30)+': '+(k&&t?k+': '+t:k||t),tab:'talk',at:Date.now()}),passes={},dead=[],left=()=>8000-(Date.now()-t0);let sent=0,at=0;
+ const one=async()=>{while(at<L.length&&left()>500){const x=L[at++];try{const og=new URL(x.ep).origin,r=await fetch(x.ep,{method:'POST',redirect:'error',signal:AbortSignal.timeout(Math.min(4000,left())),headers:{authorization:passes[og]??=pass(og,pub,d),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'3600',urgency:'high',topic:'gfk-chat'},body:encrypt(text,x.k,x.s)});
+  if(r.ok)sent++;else if(r.status==404||r.status==410)dead.push(x.ep)}catch{}}};
+ await Promise.all(Array.from({length:Math.min(100,L.length)},one));if(dead.length&&kept)kept.L=kept.L.filter(x=>!dead.includes(x.ep));return say(200,{sent})}
 // If anything breaks, the app still gets a readable answer that says what broke
 export default async req=>{const t0=Date.now();try{return await main(req,t0)}catch(e){console.error(e);const o=req.headers.get('origin');return new Response(JSON.stringify({error:'crash',why:String(e?.message||e).slice(0,120)}),{status:500,headers:{'content-type':'application/json',...(SITES.includes(o)?{'access-control-allow-origin':o}:{})}})}};
 const main=async(req,t0)=>{
@@ -68,6 +90,7 @@ const main=async(req,t0)=>{
  const h={authorization:req.headers.get('authorization')||''};
  let m;try{m=await req.json()}catch{return say(400,{error:'body'})}
  if(m?.op=='hi'){const d=(process.env.GFK_PUSH_KEY||'').trim();return d?hello(m.k,h,d,say):say(500,{error:'key'})}
+ if(m?.op=='cb'||m?.op=='cm'){const d=(process.env.GFK_PUSH_KEY||'').trim();return d?m.op=='cb'?chatOn(m,h,d,say):chatNew(m,h,d,say,t0):say(500,{error:'key'})}
  // Firestore's own rules decide who is the admin: anyone else gets 401 or 403 here
  const who=await fetch(DB+'/admin/check',{headers:h});
  if(who.status!=200&&who.status!=404)return say(403,{error:'admin'});
